@@ -1,0 +1,247 @@
+description: "LLM-Based Input Validator - Automated Evaluation"
+
+prompts:
+  - |
+    You are a strict JSON validator. Validate the following user profile data and return ONLY a JSON response with no additional text, markdown, or explanations.
+
+    User Profile to Validate:
+    {{input}}
+
+    Validation Requirements:
+
+    ERRORS (return in "errors" array):
+    - If "name" is present but empty
+    - If "email" is present but does not follow standard email address conventions
+    - If "age" is present but not a positive number
+    - If "country" is present but not a valid ISO 3166-1 alpha-2 (two-letter) country code
+    - If "phone" is present but not in E.164 international format (starting with +)
+
+    WARNINGS (return in "warnings" array):
+    - If "age" indicates a user below 18 years old
+    - If "name" is unusually short (1-2 characters)
+    - If "email" uses a known disposable or temporary email domain
+    - If "phone" country code does not align with the provided "country"
+
+    CRITICAL RULES:
+    1. Only validate fields that are present and not null in the input
+    2. Ignore missing or null fields completely
+    3. Do not infer, fabricate, or hallucinate any data
+    4. Return errors and warnings based ONLY on the actual input values
+    5. Set "is_valid" to false if ANY errors exist, true otherwise
+    6. Multiple errors and warnings can coexist
+
+    Output MUST match this exact schema:
+    {
+      "is_valid": boolean,
+      "errors": string[],
+      "warnings": string[]
+    }
+
+    Return ONLY valid JSON. No markdown, no code blocks, no explanations.
+
+providers:
+  - file://openrouter_provider.py
+
+tests:
+  # Test 1: Valid input with all fields
+  - vars:
+      input: '{"name": "John Doe", "email": "john@example.com", "age": 30, "country": "US", "phone": "+12025551234"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === true
+      - type: javascript
+        value: Array.isArray(JSON.parse(output).errors)
+      - type: javascript
+        value: Array.isArray(JSON.parse(output).warnings)
+      - type: javascript
+        value: JSON.parse(output).errors.length === 0
+
+  # Test 2: Empty name (error)
+  - vars:
+      input: '{"name": "", "email": "test@example.com"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === false
+      - type: javascript
+        value: JSON.parse(output).errors.length > 0
+      - type: javascript
+        value: JSON.parse(output).errors.some(e => e.toLowerCase().includes('name'))
+
+  # Test 3: Invalid email (error)
+  - vars:
+      input: '{"email": "notanemail"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === false
+      - type: javascript
+        value: JSON.parse(output).errors.some(e => e.toLowerCase().includes('email'))
+
+  # Test 4: Negative age (error)
+  - vars:
+      input: '{"age": -5}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === false
+      - type: javascript
+        value: JSON.parse(output).errors.some(e => e.toLowerCase().includes('age'))
+
+  # Test 5: Invalid country code (error)
+  - vars:
+      input: '{"country": "USA"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === false
+      - type: javascript
+        value: JSON.parse(output).errors.some(e => e.toLowerCase().includes('country'))
+
+  # Test 6: Invalid phone format (error)
+  - vars:
+      input: '{"phone": "123-456-7890"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === false
+      - type: javascript
+        value: JSON.parse(output).errors.some(e => e.toLowerCase().includes('phone'))
+
+  # Test 7: Age under 18 (warning)
+  - vars:
+      input: '{"name": "Teen User", "email": "teen@example.com", "age": 16}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === true
+      - type: javascript
+        value: JSON.parse(output).warnings.length > 0
+      - type: javascript
+        value: JSON.parse(output).warnings.some(w => w.toLowerCase().includes('age') || w.toLowerCase().includes('18') || w.toLowerCase().includes('minor'))
+
+  # Test 8: Short name (warning)
+  - vars:
+      input: '{"name": "A"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).warnings.length > 0
+
+  # Test 9: Missing fields should be ignored
+  - vars:
+      input: '{"name": "Valid User"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === true
+      - type: javascript
+        value: JSON.parse(output).errors.length === 0
+
+  # Test 10: Null fields should be ignored
+  - vars:
+      input: '{"name": "Valid User", "email": null, "age": null}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === true
+      - type: javascript
+        value: JSON.parse(output).errors.length === 0
+
+  # Test 11: Multiple errors
+  - vars:
+      input: '{"name": "", "email": "invalid", "age": -1}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === false
+      - type: javascript
+        value: JSON.parse(output).errors.length >= 3
+
+  # Test 12: Errors and warnings coexist
+  - vars:
+      input: '{"name": "", "age": 16}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === false
+      - type: javascript
+        value: JSON.parse(output).errors.length > 0
+      - type: javascript
+        value: JSON.parse(output).warnings.length > 0
+
+  # Test 13: Valid ISO-2 country codes
+  - vars:
+      input: '{"country": "GB"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === true
+      - type: javascript
+        value: JSON.parse(output).errors.length === 0
+
+  # Test 14: Valid E.164 phone
+  - vars:
+      input: '{"phone": "+447911123456"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === true
+      - type: javascript
+        value: JSON.parse(output).errors.length === 0
+
+  # Test 15: Phone without + prefix (error)
+  - vars:
+      input: '{"phone": "447911123456"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === false
+      - type: javascript
+        value: JSON.parse(output).errors.some(e => e.toLowerCase().includes('phone'))
+
+  # Test 16: Schema validation - no extra fields
+  - vars:
+      input: '{"name": "Test User"}'
+    assert:
+      - type: javascript
+        value: Object.keys(JSON.parse(output)).length === 3
+      - type: javascript
+        value: Object.keys(JSON.parse(output)).every(k => ['is_valid', 'errors', 'warnings'].includes(k))
+
+  # Test 17: Disposable email domain (warning)
+  - vars:
+      input: '{"email": "test@mailinator.com"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).warnings.length > 0
+
+  # Test 18: Phone country mismatch (warning)
+  - vars:
+      input: '{"country": "US", "phone": "+447911123456"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).warnings.length > 0
+
+  # Test 19: Empty object should be valid
+  - vars:
+      input: '{}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === true
+      - type: javascript
+        value: JSON.parse(output).errors.length === 0
+
+  # Test 20: Zero age (error)
+  - vars:
+      input: '{"age": 0}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: JSON.parse(output).is_valid === false
+      - type: javascript
+        value: JSON.parse(output).errors.some(e => e.toLowerCase().includes('age'))
