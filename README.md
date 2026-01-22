@@ -78,17 +78,8 @@ Input-Validator/
 ├── openrouter_provider.py    # Promptfoo custom provider
 ├── promptfooconfig.yaml      # Test configuration
 ├── requirements.txt          # Python dependencies
-├── .env                      # API key (create from .env.example)
+├── .env                      # API key
 └── test_data/               # Sample JSON files
 ```
 
-## 🔧 Technical Details
-
-- **Model**: OpenAI GPT-4o (pinned, no fallback)
-- **Temperature**: 0 (deterministic)
-- **Validation**: Pure LLM-based, no regex or helper libraries
-- **Standards**: ISO 3166-1 alpha-2 (country), E.164 (phone), email conventions
-
----
-
-Built using OpenAI GPT-4o via OpenRouter | Pure prompt engineering approach
+Built using OpenAI GPT-4o via OpenRouter
